@@ -944,7 +944,9 @@ struct SettingsView: View {
   private var recording: some View {
     let t = state.transcriber
     let language = SettingsTranscriber.languageMenu(saved: t.appleLocale, speech: t.speech)
-    var engines: [(id: String, title: String, enabled: Bool)] = [("apple", "Apple Speech", true)]
+    var engines: [(id: String, title: String, enabled: Bool)] = [
+      ("parakeet", "Parakeet", true), ("apple", "Apple Speech", true),
+    ]
     engines.append(("hex", t.hexTitle, t.hexEnabled))
     if let command = t.command { engines.append(("command", "Command (\(command))", true)) }
     let chosenModel = t.models.first(where: \.chosen)
@@ -995,7 +997,9 @@ struct SettingsView: View {
           HexLanguageField(model: model, language: t.language)
         }
       }
-      SettingsCaption(text: t.engine == "command"
+      SettingsCaption(text: t.engine == "parakeet"
+        ? "Parakeet TDT v2 transcribes English on this Mac and times each word. If it’s unavailable, Apple Speech takes over for that recording."
+        : t.engine == "command"
         ? "Command runs transcribeCommand from config.json. If it fails, that recording uses Apple Speech."
         : t.hexEnabled || t.engine == "hex"
         ? "Apple Speech times each word. Hex uses a model you have in Hex, and its word times are estimates."
@@ -1604,6 +1608,8 @@ final class SettingsWindow: NSObject, NSApplicationDelegate, NSWindowDelegate {
       "general-paste-cleared": (rest + [(1, { $0.show(pasteListening, at: 1) }), (1.5, { $0.type("paste", "⌫", at: 1.5) }), (1.52, { $0.show(pasteOff, at: 1.52) })], 1.7),
       "general-paste-off": ([(0, { $0.show(pasteOff, at: 0) })], 5),
     ]
+    var parakeet = base
+    parakeet.transcriber = SettingsTranscriber(engine: "parakeet")
     var hex = base
     hex.transcriber = SettingsTranscriber(engine: "hex", hexTitle: "Hex", hexEnabled: true, language: "nl", models: [
       SettingsModelOption(id: "parakeet-tdt-0.6b-v3", title: "Parakeet TDT v3", chosen: true),
@@ -1675,6 +1681,7 @@ final class SettingsWindow: NSObject, NSApplicationDelegate, NSWindowDelegate {
       ("general-paste-off", .general, pasteOff),
       ("general-lower-playback", .general, lowered),
       ("recording", .recording, base),
+      ("recording-parakeet", .recording, parakeet),
       ("recording-hex", .recording, hex),
       ("recording-mic-chosen", .recording, micChosen),
       ("recording-mic-missing", .recording, micMissing),

@@ -1,8 +1,5 @@
-//! Transcription: Apple's SpeechAnalyzer through `scrawl-helper` (measured word and segment
-//! timings), Hex when `"transcriber": "hex"` is set and Hex is connected (`crate::hex`; word
-//! times estimated), or a program of the user's when `"transcriber": "command"`
-//! (`crate::command_transcriber`). Any Hex or command trouble falls back to Apple for that
-//! recording.
+//! Parakeet on Mac, Apple Speech, Hex, or a user-configured command. The bundled Parakeet
+//! helper uses the same bounded, versioned protocol as the command transcriber.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -14,6 +11,8 @@ use crate::model::TranscriptData;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Engine {
+    #[cfg(target_os = "macos")]
+    Parakeet,
     #[default]
     Apple,
     Hex,
@@ -23,6 +22,8 @@ pub enum Engine {
 impl Engine {
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
+            #[cfg(target_os = "macos")]
+            "parakeet" => Some(Self::Parakeet),
             "apple" => Some(Self::Apple),
             "hex" => Some(Self::Hex),
             "command" => Some(Self::Command),
@@ -32,18 +33,28 @@ impl Engine {
 
     pub fn name(self) -> &'static str {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Parakeet => "parakeet",
             Self::Apple => "apple",
             Self::Hex => "hex",
             Self::Command => "command",
         }
     }
 
-    /// The configured engine: `"transcriber"` in the config file, Apple when missing or unknown.
+    /// Settings and recording must agree, including when a build opted into Parakeet.
+    pub fn for_setting(name: Option<&str>) -> Self {
+        if let Some(engine) = name.and_then(Self::parse) {
+            return engine;
+        }
+        #[cfg(target_os = "macos")]
+        if crate::handoff::experiment("parakeetDefault") {
+            return Self::Parakeet;
+        }
+        Self::default()
+    }
+
     pub fn configured() -> Self {
-        crate::handoff::transcriber()
-            .as_deref()
-            .and_then(Self::parse)
-            .unwrap_or_default()
+        Self::for_setting(crate::handoff::transcriber().as_deref())
     }
 
     /// What recordings use now: a command-line `--transcriber`, else the configured engine.
@@ -52,12 +63,14 @@ impl Engine {
             1 => Self::Apple,
             2 => Self::Hex,
             3 => Self::Command,
+            #[cfg(target_os = "macos")]
+            4 => Self::Parakeet,
             _ => Self::configured(),
         }
     }
 }
 
-/// The on-device engine's name in menus: Apple's SpeechAnalyzer on macOS; on Windows, Parakeet
+/// The fallback engine's name in menus: Apple's SpeechAnalyzer on macOS; on Windows, Parakeet
 /// through `transcribe.cpp` (`crate::win::speech`). Both are `Engine::Apple` in the config.
 #[cfg(target_os = "macos")]
 pub const LOCAL_ENGINE_TITLE: &str = "Apple Speech";
@@ -124,6 +137,8 @@ pub fn set_override(engine: Engine) {
             Engine::Apple => 1,
             Engine::Hex => 2,
             Engine::Command => 3,
+            #[cfg(target_os = "macos")]
+            Engine::Parakeet => 4,
         },
         Ordering::Relaxed,
     );
@@ -137,20 +152,47 @@ pub fn transcribe(wav: Option<&Path>, audio: Option<&RecordedAudio>) -> Transcri
             ..Default::default()
         };
     };
-    let live = audio.live.take();
     let engine = Engine::preferred();
+    let live = audio.live.take();
     run(
         engine,
         || match engine {
             Engine::Apple => Ok(None),
             Engine::Hex => try_hex(audio),
             Engine::Command => try_command(wav, audio),
+            #[cfg(target_os = "macos")]
+            Engine::Parakeet => parakeet(wav, audio.sample_count).map(Some),
         },
         || {
             live.and_then(|live| finish_live(live, audio))
                 .unwrap_or_else(|| apple(wav))
         },
     )
+}
+
+/// Recovery runs on saved audio. Only use local engines, and never turn a
+/// helper failure into the empty transcript used to finish a new capture.
+pub fn retranscribe(wav: &Path) -> Result<TranscriptData> {
+    #[cfg(target_os = "macos")]
+    if Engine::preferred() == Engine::Parakeet {
+        // Only the WAV header is needed to bound the command and validate times.
+        let samples = hound::WavReader::open(wav)?.duration() as usize;
+        match parakeet(wav, samples) {
+            Ok(transcript) => return Ok(transcript),
+            Err(error) => crate::capture::scrawl_log(format!(
+                "Parakeet transcription failed, using {LOCAL_ENGINE_TITLE}: {error:#}"
+            )),
+        }
+    }
+    crate::helper::transcribe(wav)
+}
+
+#[cfg(target_os = "macos")]
+fn parakeet(wav: &Path, samples: usize) -> Result<TranscriptData> {
+    let program = crate::command_transcriber::Program::parakeet()?;
+    let mut transcript = run_program(&program, wav, samples)?;
+    transcript.source = "parakeet".to_owned();
+    Ok(transcript)
 }
 
 /// The transcript made while recording, or `None` (logged) to transcribe the WAV instead.
@@ -190,6 +232,8 @@ fn run(
         Engine::Apple => return apple(),
         Engine::Hex => "Hex",
         Engine::Command => "Command",
+        #[cfg(target_os = "macos")]
+        Engine::Parakeet => "Parakeet",
     };
     match other() {
         Ok(Some(transcript)) => return transcript,
@@ -215,11 +259,20 @@ fn try_command(wav: &Path, audio: &RecordedAudio) -> Result<Option<TranscriptDat
             return Ok(None);
         }
     };
-    let transcript =
-        crate::command_transcriber::transcribe(&program, wav, audio.sample_count, &mut |line| {
-            crate::capture::scrawl_log(line)
-        })?;
-    Ok(Some(transcript))
+    run_program(&program, wav, audio.sample_count).map(Some)
+}
+
+fn run_program(
+    program: &crate::command_transcriber::Program,
+    wav: &Path,
+    samples: usize,
+) -> Result<TranscriptData> {
+    Ok(crate::command_transcriber::transcribe(
+        program,
+        wav,
+        samples,
+        &mut |line| crate::capture::scrawl_log(line),
+    )?)
 }
 
 fn try_hex(audio: &RecordedAudio) -> Result<Option<TranscriptData>> {
@@ -281,6 +334,8 @@ mod tests {
         assert_eq!(Engine::parse(" Apple "), Some(Engine::Apple));
         assert_eq!(Engine::parse("Command"), Some(Engine::Command));
         assert_eq!(Engine::parse("whisper"), None);
+        #[cfg(target_os = "macos")]
+        assert_eq!(Engine::for_setting(Some("parakeet")), Engine::Parakeet);
         assert_eq!(Engine::default(), Engine::Apple);
     }
 
@@ -297,6 +352,8 @@ mod tests {
     #[test]
     fn the_preferred_engine_is_used_when_it_answers() {
         for (engine, source) in [
+            #[cfg(target_os = "macos")]
+            (Engine::Parakeet, "parakeet"),
             (Engine::Hex, "hex:parakeet_v3"),
             (Engine::Command, "command:whisper-scrawl"),
         ] {
@@ -311,7 +368,12 @@ mod tests {
 
     #[test]
     fn an_unavailable_or_failing_engine_falls_back_to_apple() {
-        for engine in [Engine::Hex, Engine::Command] {
+        for engine in [
+            #[cfg(target_os = "macos")]
+            Engine::Parakeet,
+            Engine::Hex,
+            Engine::Command,
+        ] {
             let apple = || named("speech-analyzer");
             assert_eq!(run(engine, || Ok(None), apple).source, "speech-analyzer");
             let failed = run(engine, || Err(anyhow::anyhow!("took too long")), apple);

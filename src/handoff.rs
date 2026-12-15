@@ -448,7 +448,7 @@ pub struct Config {
     /// Feature flag: shows **Export Last Capture as Video…** in the menu (default off).
     #[serde(default)]
     pub video_export: Option<bool>,
-    /// `"apple"` (default), `"hex"` or `"command"`: which engine transcribes recordings
+    /// `"parakeet"` (Mac), `"apple"`, `"hex"` or `"command"`: which engine transcribes recordings
     /// (`transcribe`). The command's own keys are read by `transcribe_command`, not here, so a
     /// malformed one can't reset this struct.
     #[serde(default)]
@@ -1758,6 +1758,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn failed_automatic_transcription_keeps_the_pending_capture() {
+        let fixture = Fixture::new();
+        let dir = fixture.bundle("pending", 100);
+        let manifest = fs::read(dir.join("scrawl.json")).unwrap();
+        fs::write(dir.join("summary.md"), "Waiting for transcription").unwrap();
+        fs::write(dir.join(crate::speech_model::PENDING), b"").unwrap();
+
+        // The audio is temporarily unavailable. A future pass still needs to find this bundle.
+        crate::speech_model::transcribe_pending(&fixture.0);
+        assert!(dir.join(crate::speech_model::PENDING).is_file());
+        assert_eq!(fs::read(dir.join("scrawl.json")).unwrap(), manifest);
+        assert_eq!(
+            fs::read_to_string(dir.join("summary.md")).unwrap(),
+            "Waiting for transcription"
+        );
     }
 
     #[test]

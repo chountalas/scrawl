@@ -355,30 +355,34 @@ fn transcribe_one(dir: &Path) {
             if done { "done" } else { "still no model" }
         )),
         Err(error) => {
+            // A failed helper or an unavailable WAV can recover on a later pass.
+            // Only a completed rewrite below consumes the pending marker.
             crate::capture::scrawl_log(format!(
                 "transcribing {} again failed: {error:#}",
                 dir.display()
             ));
-            let _ = std::fs::remove_file(dir.join(PENDING));
         }
     }
 }
 
-/// Transcribes a bundle's `audio.wav` with Apple Speech and rewrites its transcript, each
+/// Transcribes a bundle's `audio.wav` with the local model and rewrites its transcript, each
 /// keyframe's words, `scrawl.json` and `summary.md`. Returns `false` (and keeps the marker)
 /// while there's still no model.
 pub fn transcribe_again(dir: &Path) -> Result<bool> {
     let (dir, mut bundle) = crate::handoff::load_bundle(dir)?;
     let wav = dir.join(bundle.audio.as_deref().unwrap_or("audio.wav"));
     anyhow::ensure!(wav.is_file(), "the bundle has no audio.wav any more");
-    let transcript = crate::helper::transcribe(&wav)?;
-    if transcript
-        .missing
-        .as_ref()
-        .is_some_and(|missing| missing.retry)
-    {
-        return Ok(false);
+    let transcript = crate::transcribe::retranscribe(&wav)?;
+    if let Some(missing) = &transcript.missing {
+        if missing.retry {
+            return Ok(false);
+        }
+        anyhow::bail!("{}", missing.reason);
     }
+    anyhow::ensure!(
+        bundle.transcript.text.is_empty() || !transcript.text.trim().is_empty(),
+        "No speech recognized. Kept the existing transcript."
+    );
     let times: Vec<u64> = bundle.keyframes.iter().map(|k| k.t).collect();
     let said = crate::keyframes::said_per_keyframe(&times, &[], &transcript);
     for (frame, said) in bundle.keyframes.iter_mut().zip(said) {

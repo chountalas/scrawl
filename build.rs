@@ -220,4 +220,21 @@ fn compile_helper() {
     let dest = profile.join("scrawl-helper");
     let _ = std::fs::remove_file(&dest);
     std::fs::copy(&built, dest).expect("Could not place scrawl-helper");
+
+    // Keep the model runtime out of the capture and permissions processes.
+    let package = manifest_dir.join("parakeet");
+    for input in ["Package.swift", "Package.resolved", "Sources"] {
+        println!("cargo:rerun-if-changed={}", package.join(input).display());
+    }
+    let status = Command::new("swift")
+        .current_dir(&package)
+        .args(["build", "--disable-automatic-resolution", "-c", "release"])
+        .args(["-j", "3", "--product", "scrawl-parakeet"])
+        .status()
+        .expect("SwiftPM is required to build scrawl-parakeet");
+    assert!(status.success(), "scrawl-parakeet failed to compile");
+    let dest = profile.join("scrawl-parakeet");
+    let _ = std::fs::remove_file(&dest);
+    std::fs::copy(package.join(".build/release/scrawl-parakeet"), dest)
+        .expect("Could not place scrawl-parakeet");
 }

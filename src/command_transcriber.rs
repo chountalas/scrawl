@@ -125,6 +125,19 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl Program {
+    /// Resolve beside the real app executable, including when invoked via a CLI symlink.
+    /// Never search PATH for a program that will receive a recording.
+    #[cfg(target_os = "macos")]
+    pub fn parakeet() -> anyhow::Result<Self> {
+        let path = std::env::current_exe()?
+            .canonicalize()?
+            .with_file_name("scrawl-parakeet");
+        let path = path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid helper path"))?;
+        Ok(Self::new(vec![path.to_owned()], None)?)
+    }
+
     /// `argv[0]` must be an absolute path; `timeout` replaces the default limit.
     fn new(argv: Vec<String>, timeout: Option<Duration>) -> Result<Self, Unusable> {
         if cfg!(not(unix)) {
