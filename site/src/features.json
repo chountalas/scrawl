@@ -400,11 +400,11 @@
       "id": "parakeet-mac",
       "group": "agent",
       "name": "Parakeet TDT v2 on Mac",
-      "says": "Transcribes English with local FluidAudio model files and keeps word times for spoken cues. Works through the command transcriber.",
+      "says": "The default on Mac. Transcribes English with local FluidAudio model files and keeps word times for spoken cues. Apple Speech takes over when unavailable.",
       "status": "main",
       "added": "2026-12-14",
       "platforms": ["mac"],
-      "docs": ["parakeet/README.md"]
+      "docs": ["README.md#transcription", "parakeet/README.md"]
     },
     {
       "id": "apple-speech",
@@ -415,7 +415,7 @@
       "platforms": ["mac"],
       "note": "Windows and Linux use Parakeet on device.",
       "config": [
-        { "key": "transcriber", "value": "\"apple\" | \"hex\" | \"command\"", "does": "Which engine transcribes" },
+        { "key": "transcriber", "value": "\"parakeet\" | \"apple\" | \"hex\" | \"command\"", "does": "Which engine transcribes" },
         { "key": "appleLocale", "value": "\"zh-TW\"", "does": "Apple Speech language; absent follows the Mac" }
       ],
       "docs": ["README.md#transcription"]

@@ -364,14 +364,14 @@ fn transcribe_one(dir: &Path) {
     }
 }
 
-/// Transcribes a bundle's `audio.wav` with Apple Speech and rewrites its transcript, each
+/// Transcribes a bundle's `audio.wav` with the local model and rewrites its transcript, each
 /// keyframe's words, `scrawl.json` and `summary.md`. Returns `false` (and keeps the marker)
 /// while there's still no model.
 pub fn transcribe_again(dir: &Path) -> Result<bool> {
     let (dir, mut bundle) = crate::handoff::load_bundle(dir)?;
     let wav = dir.join(bundle.audio.as_deref().unwrap_or("audio.wav"));
     anyhow::ensure!(wav.is_file(), "the bundle has no audio.wav any more");
-    let transcript = crate::helper::transcribe(&wav)?;
+    let transcript = crate::transcribe::retranscribe(&wav)?;
     if transcript
         .missing
         .as_ref()
@@ -379,6 +379,10 @@ pub fn transcribe_again(dir: &Path) -> Result<bool> {
     {
         return Ok(false);
     }
+    anyhow::ensure!(
+        bundle.transcript.text.is_empty() || !transcript.text.is_empty(),
+        "No speech recognized. Kept the existing transcript."
+    );
     let times: Vec<u64> = bundle.keyframes.iter().map(|k| k.t).collect();
     let said = crate::keyframes::said_per_keyframe(&times, &[], &transcript);
     for (frame, said) in bundle.keyframes.iter_mut().zip(said) {

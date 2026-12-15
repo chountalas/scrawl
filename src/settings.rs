@@ -963,7 +963,7 @@ pub enum Action {
     /// A settings control: `launchAtLogin`, `autoSend`, `videoExport`, `lowerPlayback`,
     /// `urlScheme` (bool),
     /// `playbackLevel` (u8), `microphone` ("default" or a device id), `transcriber`
-    /// ("apple"/"hex"/"command"), `hexModel` (an id), `hexLanguage` (a code), `appleLocale`
+    /// ("parakeet"/"apple"/"hex"/"command"), `hexModel` (an id), `hexLanguage` (a code), `appleLocale`
     /// (a locale id or "auto"), `retention` (a preset id).
     Set {
         key: String,
@@ -1357,6 +1357,8 @@ impl Panel {
             url_scheme: config.url_scheme.unwrap_or(false),
             transcriber: TranscriberView {
                 engine: match engine {
+                    #[cfg(target_os = "macos")]
+                    crate::transcribe::Engine::Parakeet => "parakeet",
                     crate::transcribe::Engine::Command if command.is_some() => "command",
                     _ if menu.hex_checked => "hex",
                     _ => "apple",
@@ -2322,6 +2324,14 @@ mod tests {
         assert!(Panel::default().view(&host).url_scheme);
         set(&mut panel, &mut host, "autoSend", false.into());
         set(&mut panel, &mut host, "videoExport", true.into());
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(panel.view(&host).transcriber.engine, "parakeet");
+            for engine in ["apple", "parakeet"] {
+                set(&mut panel, &mut host, "transcriber", engine.into());
+                assert_eq!(Panel::default().view(&host).transcriber.engine, engine);
+            }
+        }
         set(&mut panel, &mut host, "transcriber", "hex".into());
         assert_eq!(
             set(&mut panel, &mut host, "retention", "month".into()),

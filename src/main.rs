@@ -88,8 +88,13 @@ struct Cli {
 }
 
 fn parse_engine(name: &str) -> Result<crate::transcribe::Engine, String> {
-    crate::transcribe::Engine::parse(name)
-        .ok_or_else(|| "expected `apple`, `hex` or `command`".to_owned())
+    crate::transcribe::Engine::parse(name).ok_or_else(|| {
+        if cfg!(target_os = "macos") {
+            "expected `parakeet`, `apple`, `hex` or `command`".to_owned()
+        } else {
+            "expected `apple`, `hex` or `command`".to_owned()
+        }
+    })
 }
 
 /// `scrawl hex status`: connection, models and what the next recording would use.
@@ -105,6 +110,8 @@ fn hex_status() {
         }
     }
     let next = |hex_model: Option<&str>| match (preferred, hex_model, &command) {
+        #[cfg(target_os = "macos")]
+        (transcribe::Engine::Parakeet, _, _) => "Parakeet (on this Mac)".to_owned(),
         (transcribe::Engine::Command, _, Ok(program)) => format!("Command ({})", program.name()),
         (transcribe::Engine::Hex, Some(model), _) => format!("Hex ({model})"),
         _ => transcribe::LOCAL_ENGINE_TITLE.to_owned(),
@@ -275,7 +282,7 @@ enum Command {
         /// Copy the summary to the clipboard.
         #[arg(long)]
         clipboard: bool,
-        /// Transcribe with `apple`, `hex` or `command` instead of the configured transcriber.
+        /// Override the transcriber: `parakeet` (Mac), `apple`, `hex` or `command`.
         #[arg(long, value_parser = parse_engine)]
         transcriber: Option<crate::transcribe::Engine>,
     },
@@ -290,7 +297,7 @@ enum Command {
         #[arg(long)]
         watch: Option<u64>,
     },
-    /// Transcribe a bundle's audio again with Apple Speech, in place: its transcript, each
+    /// Transcribe a bundle's audio again with the on-device model, in place: its transcript, each
     /// keyframe's words, `scrawl.json` and `summary.md`. Scrawl does this by itself for captures
     /// made while the speech model was still downloading.
     Retranscribe {
@@ -313,7 +320,7 @@ enum Command {
         /// many times real time first, as if recording, so the finish only transcribes the tail.
         #[arg(long, hide = true, requires = "bench")]
         live_speed: Option<f64>,
-        /// Transcribe with `apple`, `hex` or `command` instead of the configured transcriber.
+        /// Override the transcriber: `parakeet` (Mac), `apple`, `hex` or `command`.
         #[arg(long, value_parser = parse_engine)]
         transcriber: Option<crate::transcribe::Engine>,
         /// Turn an experiment on for this run, as `"experiments"` in `config.json` would

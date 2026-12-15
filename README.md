@@ -6,6 +6,23 @@ Press a shortcut (`⌥⇧S`) and Scrawl starts recording the screen. Talk, click
 
 ## Install
 
+This Mac fork uses **Parakeet TDT v2** for English dictation. It keeps Scrawl's shortcuts,
+settings and capture history. To build it on Apple silicon with Rust and Xcode 26 or later,
+including the Metal toolchain, run:
+
+```sh
+cargo fetch --locked --target aarch64-apple-darwin
+./scripts/install-app.sh
+```
+
+The installer creates `~/Applications/Scrawl Parakeet.app`. Quit any other copy of Scrawl first
+so only one app handles the shortcuts. The fork has its own macOS permissions. It leaves the
+upstream app and CLI in place and has no automatic updates. For a CLI command below, use
+`"$HOME/Applications/Scrawl Parakeet.app/Contents/MacOS/scrawl"` to target the fork.
+See [Transcription](#transcription) for the local model files.
+
+### Upstream downloads
+
 Scrawl needs an Apple silicon Mac on macOS 15 or later (live transcription and Liquid Glass need
 macOS 26). Download the DMG from [scrawl.kitlangton.com](https://scrawl.kitlangton.com), or use
 Homebrew:
@@ -168,7 +185,7 @@ granted and each on-demand sheet: `target/debug/scrawl-helper onboarding --rende
 
 - **General**: Launch at login, Send dev-site captures to OpenCode, and the two shortcuts, Record
   (`⌥⇧S`) and Paste last capture (`⌥⇧V`, which can be turned off).
-- **Recording**: the microphone, with its input level, the transcriber (Apple Speech with its
+- **Recording**: the microphone, with its input level, the transcriber (Parakeet, Apple Speech with its
   language, Hex while it runs, with its model and language, or Command when it's configured) and,
   under Experimental, Video export.
 - **Storage**: how long recordings are kept, where new captures go (Change…/Reset on macOS, `"capturesDir"` in
@@ -713,7 +730,19 @@ hourly, at low priority, and logs what it did:
 
 ## Transcription
 
-Narration is transcribed on device by Apple's SpeechAnalyzer (macOS 26), or on macOS 15 by the
+The Mac fork defaults to **Parakeet** in Settings › Recording › Transcription. It uses
+FluidAudio to run the English Parakeet TDT v2 model locally. It checks these folders in order:
+
+- `~/Library/Application Support/scrawl/Models/parakeet-tdt-0.6b-v2/`
+- `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v2/`
+
+Each directory needs the compiled Core ML preprocessor, encoder, decoder and joint decision
+models, plus `parakeet_vocab.json`. An existing FluidAudio installation works in place.
+Scrawl never downloads Parakeet weights. If the model is missing or fails, that recording
+uses Apple Speech. Check `transcript.source` and `transcript.model` in `scrawl.json` to see
+what ran. An explicit engine choice in your settings takes precedence.
+
+Apple Speech uses Apple's SpeechAnalyzer (macOS 26), or on macOS 15 the
 older on-device `SFSpeechRecognizer`. On macOS 15 onboarding asks for Speech Recognition, and
 Dictation's on-device model has to be on the Mac (System Settings › Keyboard › Dictation); Scrawl
 never falls back to Apple's servers. Both report when every word was spoken. The word timings
@@ -731,7 +760,7 @@ drive two things:
 
 ### Apple or Hex
 
-Apple's SpeechAnalyzer is the default; Scrawl prepares its language model automatically. If you use Hex
+Scrawl prepares Apple's language model automatically. If you use Hex
 (2.2 or later, running), Scrawl can transcribe with it instead and with whichever model Hex has
 ready: Settings › Recording › **Transcription** → **Hex**, then pick a model under **Hex model**.
 Or in
@@ -741,7 +770,7 @@ Or in
 { "transcriber": "hex", "hexModel": "whisper_large_v3_turbo", "hexLanguage": "nl" }
 ```
 
-`"transcriber"` is `"apple"` (default), `"hex"` or `"command"` (below); `hexModel` defaults to the
+`"transcriber"` is `"parakeet"` (Mac default), `"apple"`, `"hex"` or `"command"` (below). `hexModel` defaults to the
 first ready one of `parakeet_unified_en`, `parakeet_v3`, `parakeet_v2`, `whisper_large_v3_turbo`.
 Scrawl never downloads or prepares a Hex model: install it in Hex first.
 
@@ -767,7 +796,7 @@ and ignore the hint.
   `"estimated": true`; because those times are approximate, spoken cues ("now", "here") don't cut
   keyframes from a Hex transcript. Marks, clicks, laser and scene changes still do.
 - `scrawl hex status` shows whether Hex is connected, its ready models and what the next recording
-  will use. `scrawl reprocess <bundle> --out … --transcriber hex|apple|command` (also
+  will use. `scrawl reprocess <bundle> --out … --transcriber parakeet|hex|apple|command` (also
   `scrawl import`) picks an engine for one run.
 
 ### Your own model (command)
@@ -926,6 +955,7 @@ cargo build --release
 
 ```sh
 taskpolicy -c utility cargo test -j 3 --offline -- --test-threads=2
+swift test --package-path parakeet -c release --disable-automatic-resolution -j 3
 ./scripts/install-app.sh
 ```
 
