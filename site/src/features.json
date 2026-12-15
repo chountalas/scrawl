@@ -397,6 +397,16 @@
       "pr": 56
     },
     {
+      "id": "parakeet-mac",
+      "group": "agent",
+      "name": "Parakeet TDT v2 on Mac",
+      "says": "Transcribes English with local FluidAudio model files and keeps word times for spoken cues. Works through the command transcriber.",
+      "status": "main",
+      "added": "2026-12-14",
+      "platforms": ["mac"],
+      "docs": ["parakeet/README.md"]
+    },
+    {
       "id": "apple-speech",
       "group": "agent",
       "name": "Apple Speech",
