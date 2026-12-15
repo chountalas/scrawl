@@ -14,12 +14,26 @@ scrawl_check_destination() {
   fi
 }
 
+# Use the Mac's built-in JavaScript bridge so the receiving Mac needs no compiler.
+# renamex_np swaps whole directories, or refuses to overwrite a newly occupied path.
+scrawl_move_bundle() {
+  /usr/bin/osascript -l JavaScript -e '
+    function run(args) {
+      ObjC.bindFunction("renamex_np", ["int", ["string", "string", "unsigned int"]])
+      const RENAME_SWAP = 2, RENAME_EXCL = 4
+      if ($.renamex_np(args[0], args[1], args[2] === "swap" ? RENAME_SWAP : RENAME_EXCL) !== 0)
+        throw Error("Could not move the app in one step. Check folder permissions and volume support.")
+    }
+  ' "$1" "$2" "$3"
+}
+
 scrawl_install_bundle() {
-  local bundle="$1" target="$2" suffix info requirement
+  local bundle="$1" target="$2" suffix info requirement mode=create
   codesign --verify --deep --strict "$bundle"
   test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = com.github.chountalas.scrawl
   scrawl_check_destination "$target"
   if [ -d "$target" ]; then
+    mode=swap
     # Preserve the identity macOS uses for privacy permissions, including the helpers.
     # Ad hoc signatures are tied to one build and may be upgraded to a stable identity.
     for suffix in "" /Contents/MacOS/scrawl-helper /Contents/MacOS/scrawl-parakeet; do
@@ -32,6 +46,13 @@ scrawl_install_bundle() {
       fi
     done
   fi
-  /usr/bin/ditto "$bundle" "$target"
-  codesign --verify --deep --strict "$target"
+  scrawl_move_bundle "$bundle" "$target" "$mode"
+  # The old copy stays in staging until the installed signature passes.
+  if ! codesign --verify --deep --strict "$target"; then
+    if ! scrawl_move_bundle "$target" "$bundle" "$mode"; then
+      trap - EXIT
+      echo "Could not undo the install. Kept the staging folder at $(dirname "$bundle")." >&2
+    fi
+    return 1
+  fi
 }
