@@ -4,5 +4,7 @@
 /.DS_Store
 /.build
 /.swiftpm
+/parakeet/.build
+/parakeet/.swiftpm
 /artifacts
 /*.scrawl
