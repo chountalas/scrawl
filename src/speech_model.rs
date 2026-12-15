@@ -355,11 +355,12 @@ fn transcribe_one(dir: &Path) {
             if done { "done" } else { "still no model" }
         )),
         Err(error) => {
+            // A failed helper or an unavailable WAV can recover on a later pass.
+            // Only a completed rewrite below consumes the pending marker.
             crate::capture::scrawl_log(format!(
                 "transcribing {} again failed: {error:#}",
                 dir.display()
             ));
-            let _ = std::fs::remove_file(dir.join(PENDING));
         }
     }
 }
@@ -372,15 +373,14 @@ pub fn transcribe_again(dir: &Path) -> Result<bool> {
     let wav = dir.join(bundle.audio.as_deref().unwrap_or("audio.wav"));
     anyhow::ensure!(wav.is_file(), "the bundle has no audio.wav any more");
     let transcript = crate::transcribe::retranscribe(&wav)?;
-    if transcript
-        .missing
-        .as_ref()
-        .is_some_and(|missing| missing.retry)
-    {
-        return Ok(false);
+    if let Some(missing) = &transcript.missing {
+        if missing.retry {
+            return Ok(false);
+        }
+        anyhow::bail!("{}", missing.reason);
     }
     anyhow::ensure!(
-        bundle.transcript.text.is_empty() || !transcript.text.is_empty(),
+        bundle.transcript.text.is_empty() || !transcript.text.trim().is_empty(),
         "No speech recognized. Kept the existing transcript."
     );
     let times: Vec<u64> = bundle.keyframes.iter().map(|k| k.t).collect();

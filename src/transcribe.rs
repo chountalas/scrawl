@@ -152,21 +152,7 @@ pub fn transcribe(wav: Option<&Path>, audio: Option<&RecordedAudio>) -> Transcri
             ..Default::default()
         };
     };
-    transcribe_with(Engine::preferred(), wav, audio)
-}
-
-/// Recovery may run unattended. Pin the local engine for the whole attempt so a
-/// settings change can never route a saved recording to Hex or a custom command.
-pub fn retranscribe(wav: &Path) -> Result<TranscriptData> {
-    #[cfg(target_os = "macos")]
-    if Engine::preferred() == Engine::Parakeet {
-        let audio = crate::audio::recorded_audio_from_wav(std::fs::read(wav)?)?;
-        return Ok(transcribe_with(Engine::Parakeet, wav, &audio));
-    }
-    crate::helper::transcribe(wav)
-}
-
-fn transcribe_with(engine: Engine, wav: &Path, audio: &RecordedAudio) -> TranscriptData {
+    let engine = Engine::preferred();
     let live = audio.live.take();
     run(
         engine,
@@ -175,18 +161,38 @@ fn transcribe_with(engine: Engine, wav: &Path, audio: &RecordedAudio) -> Transcr
             Engine::Hex => try_hex(audio),
             Engine::Command => try_command(wav, audio),
             #[cfg(target_os = "macos")]
-            Engine::Parakeet => {
-                let program = crate::command_transcriber::Program::parakeet()?;
-                let mut transcript = run_program(&program, wav, audio)?;
-                transcript.source = "parakeet".to_owned();
-                Ok(Some(transcript))
-            }
+            Engine::Parakeet => parakeet(wav, audio.sample_count).map(Some),
         },
         || {
             live.and_then(|live| finish_live(live, audio))
                 .unwrap_or_else(|| apple(wav))
         },
     )
+}
+
+/// Recovery runs on saved audio. Only use local engines, and never turn a
+/// helper failure into the empty transcript used to finish a new capture.
+pub fn retranscribe(wav: &Path) -> Result<TranscriptData> {
+    #[cfg(target_os = "macos")]
+    if Engine::preferred() == Engine::Parakeet {
+        // Only the WAV header is needed to bound the command and validate times.
+        let samples = hound::WavReader::open(wav)?.duration() as usize;
+        match parakeet(wav, samples) {
+            Ok(transcript) => return Ok(transcript),
+            Err(error) => crate::capture::scrawl_log(format!(
+                "Parakeet transcription failed, using {LOCAL_ENGINE_TITLE}: {error:#}"
+            )),
+        }
+    }
+    crate::helper::transcribe(wav)
+}
+
+#[cfg(target_os = "macos")]
+fn parakeet(wav: &Path, samples: usize) -> Result<TranscriptData> {
+    let program = crate::command_transcriber::Program::parakeet()?;
+    let mut transcript = run_program(&program, wav, samples)?;
+    transcript.source = "parakeet".to_owned();
+    Ok(transcript)
 }
 
 /// The transcript made while recording, or `None` (logged) to transcribe the WAV instead.
@@ -253,18 +259,18 @@ fn try_command(wav: &Path, audio: &RecordedAudio) -> Result<Option<TranscriptDat
             return Ok(None);
         }
     };
-    run_program(&program, wav, audio).map(Some)
+    run_program(&program, wav, audio.sample_count).map(Some)
 }
 
 fn run_program(
     program: &crate::command_transcriber::Program,
     wav: &Path,
-    audio: &RecordedAudio,
+    samples: usize,
 ) -> Result<TranscriptData> {
     Ok(crate::command_transcriber::transcribe(
         program,
         wav,
-        audio.sample_count,
+        samples,
         &mut |line| crate::capture::scrawl_log(line),
     )?)
 }

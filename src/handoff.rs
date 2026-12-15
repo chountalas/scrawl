@@ -1761,6 +1761,24 @@ mod tests {
     }
 
     #[test]
+    fn failed_automatic_transcription_keeps_the_pending_capture() {
+        let fixture = Fixture::new();
+        let dir = fixture.bundle("pending", 100);
+        let manifest = fs::read(dir.join("scrawl.json")).unwrap();
+        fs::write(dir.join("summary.md"), "Waiting for transcription").unwrap();
+        fs::write(dir.join(crate::speech_model::PENDING), b"").unwrap();
+
+        // The audio is temporarily unavailable. A future pass still needs to find this bundle.
+        crate::speech_model::transcribe_pending(&fixture.0);
+        assert!(dir.join(crate::speech_model::PENDING).is_file());
+        assert_eq!(fs::read(dir.join("scrawl.json")).unwrap(), manifest);
+        assert_eq!(
+            fs::read_to_string(dir.join("summary.md")).unwrap(),
+            "Waiting for transcription"
+        );
+    }
+
+    #[test]
     fn resolves_directory_manifest_and_newest_capture() {
         let fixture = Fixture::new();
         let older = fixture.bundle("old", 100);
