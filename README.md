@@ -16,10 +16,18 @@ SCRAWL_PARAKEET_DEFAULT=1 ./scripts/install-app.sh
 ```
 
 The installer creates `~/Applications/Scrawl Parakeet.app`. Quit any other copy of Scrawl first
-so only one app handles the shortcuts. The fork has its own macOS permissions. It leaves the
+so only one app handles the shortcuts. With both copies installed, macOS may open either
+one for `scrawl://` links. The fork has its own macOS permissions. It leaves the
 upstream app and CLI in place and has no automatic updates. For a CLI command below, use
 `"$HOME/Applications/Scrawl Parakeet.app/Contents/MacOS/scrawl"` to target the fork.
 See [Transcription](#transcription) for the local model files.
+
+The installer reuses the installed fork’s signer. For a new install it chooses a single
+valid Developer ID Application. If several match, set `SCRAWL_SIGN_ID` to the certificate
+fingerprint from `security find-identity -v -p codesigning`. Without a Developer ID, a fresh
+install uses an ad hoc signature and macOS may ask for permissions again after a rebuild.
+Both installers check a signed replacement against the installed app’s signing requirements.
+
 To copy the signed fork to a second Mac, run `./scripts/install-app-remote.sh HOST` after
 installing locally. The other Mac needs its own model files.
 
@@ -962,7 +970,7 @@ cargo build --release
 ```sh
 taskpolicy -c utility cargo test -j 3 --offline -- --test-threads=2
 swift test --package-path parakeet -c release --disable-automatic-resolution -j 3
-./scripts/install-app.sh
+SCRAWL_PARAKEET_DEFAULT=1 ./scripts/install-app.sh
 ```
 
 On Windows, `cargo test`; then run `scrawl.exe app` and record with `Alt+Shift+S`.

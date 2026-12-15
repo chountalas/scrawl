@@ -3,25 +3,40 @@ set -euo pipefail
 # Install the Mac fork beside upstream. Keep the user's scrawl CLI and updater intact.
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="${SCRAWL_APP_DIR:-${HOME}/Applications/Scrawl Parakeet.app}"
-CONTENTS_DIR="${APP_DIR}/Contents"
-MACOS_DIR="${CONTENTS_DIR}/MacOS"
-RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 BUNDLE_ID="com.github.chountalas.scrawl"
-IDENTITY="${SCRAWL_SIGN_ID:--}"
 
 cd "${REPO_DIR}"
-if [[ -e "${APP_DIR}" || -L "${APP_DIR}" ]]; then
-  installed="$(plutil -extract CFBundleIdentifier raw "${CONTENTS_DIR}/Info.plist" 2>/dev/null || true)"
-  if [[ -L "${APP_DIR}" || "${installed}" != "${BUNDLE_ID}" ]]; then
-    echo "Refusing to replace a different app at ${APP_DIR}" >&2
-    exit 1
+source scripts/install-mac-bundle.sh
+scrawl_check_destination "$APP_DIR"
+
+IDENTITY="${SCRAWL_SIGN_ID:-}"
+if [[ -z "$IDENTITY" ]]; then
+  signer=""
+  if [[ -d "$APP_DIR" ]]; then
+    signer="$(codesign -dvvv "$APP_DIR" 2>&1 | sed -n 's/^Authority=//p' | sed -n '1p')"
   fi
-  if /usr/sbin/lsof -t "${MACOS_DIR}/scrawl" >/dev/null 2>&1; then
-    echo "Quit Scrawl Parakeet and run this again." >&2
+  # A team can hold several identities. Match the installed signer, then use its fingerprint.
+  IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' -v signer="$signer" '
+    $2 ~ /^Developer ID Application: / && (signer == "" || $2 == signer) {
+      split($1, fields, " ")
+      print fields[2]
+    }' | sort -u)"
+  if [[ -z "$IDENTITY" && -z "$signer" ]]; then
+    echo "No Developer ID Application available. Ad hoc builds may need permissions again." >&2
+    IDENTITY="-"
+  elif [[ ! "$IDENTITY" =~ ^[[:xdigit:]]{40}$ ]]; then
+    echo "Cannot choose one Developer ID Application. Set SCRAWL_SIGN_ID to its certificate fingerprint." >&2
     exit 1
   fi
 fi
+
 taskpolicy -c utility cargo build -j 3 --offline --locked
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/scrawl-install.XXXXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+BUNDLE="$STAGE/Scrawl Parakeet.app"
+CONTENTS_DIR="$BUNDLE/Contents"
+MACOS_DIR="${CONTENTS_DIR}/MacOS"
+RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 for binary in scrawl scrawl-helper scrawl-parakeet; do
@@ -90,8 +105,8 @@ PLIST
 for helper in helper parakeet; do
   codesign --force --timestamp=none --sign "${IDENTITY}" --identifier "${BUNDLE_ID}.${helper}" "${MACOS_DIR}/scrawl-${helper}"
 done
-codesign --force --timestamp=none --sign "${IDENTITY}" "${APP_DIR}"
-codesign --verify --deep --strict "${APP_DIR}"
+codesign --force --timestamp=none --sign "${IDENTITY}" "${BUNDLE}"
+scrawl_install_bundle "$BUNDLE" "$APP_DIR"
 
 if [[ "${SCRAWL_NO_LAUNCH:-0}" != "1" ]]; then
   open "${APP_DIR}"
