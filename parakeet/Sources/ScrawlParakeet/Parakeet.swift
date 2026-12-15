@@ -16,6 +16,26 @@ struct Transcript: Encodable {
   let words: [Span]
   let estimated: Bool
 
+  /// Parakeet can emit a period seconds after the speaker stops. Keep it in
+  /// the word without making clicks during that pause inherit the sentence.
+  static func wordTimings(from tokens: [TokenTiming]) -> [WordTiming] {
+    var spokenEnd: TimeInterval?
+    let aligned = tokens.map { timing in
+      let piece = timing.token
+      guard !piece.isEmpty, piece != "<blank>", piece != "<pad>" else { return timing }
+      if isWordBoundary(piece) { spokenEnd = nil }
+      guard stripWordBoundaryPrefix(piece).allSatisfy(\.isPunctuation) else {
+        spokenEnd = timing.endTime
+        return timing
+      }
+      guard let end = spokenEnd else { return timing }
+      return TokenTiming(
+        token: piece, tokenId: timing.tokenId, startTime: end, endTime: end,
+        confidence: timing.confidence)
+    }
+    return buildWordTimings(from: aligned)
+  }
+
   init(text: String, timings: [WordTiming], durationMS: Int) {
     self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     // Scrawl takes the words in preference to text for the paste. Never let an
@@ -89,7 +109,7 @@ enum Parakeet {
       result = try await manager.transcribe(url, decoderState: &state)
     }
     return Transcript(
-      text: result.text, timings: buildWordTimings(from: result.tokenTimings ?? []),
+      text: result.text, timings: Transcript.wordTimings(from: result.tokenTimings ?? []),
       durationMS: duration)
   }
 
