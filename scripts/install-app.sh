@@ -31,7 +31,10 @@ if [[ -z "$IDENTITY" ]]; then
 fi
 
 taskpolicy -c utility cargo build -j 3 --offline --locked
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/scrawl-install.XXXXXXXX")"
+# Stage beside the destination so macOS can exchange the two bundles in one rename.
+APP_PARENT="$(dirname "$APP_DIR")"
+mkdir -p "$APP_PARENT"
+STAGE="$(mktemp -d "$APP_PARENT/.scrawl-install.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 BUNDLE="$STAGE/Scrawl Parakeet.app"
 CONTENTS_DIR="$BUNDLE/Contents"
