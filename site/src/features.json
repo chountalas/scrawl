@@ -400,11 +400,21 @@
       "id": "parakeet-mac",
       "group": "agent",
       "name": "Parakeet TDT v2 on Mac",
-      "says": "The default on Mac. Transcribes English with local FluidAudio model files and keeps word times for spoken cues. Apple Speech takes over when unavailable.",
+      "says": "Choose Parakeet in Recording for local English transcription with measured word times. Apple Speech takes over when unavailable.",
       "status": "main",
       "added": "2026-12-14",
       "platforms": ["mac"],
       "docs": ["README.md#transcription", "parakeet/README.md"]
+    },
+    {
+      "id": "parakeet-default",
+      "group": "agent",
+      "name": "Use Parakeet by default",
+      "says": "Choose Parakeet for Mac captures when no transcriber has been selected.",
+      "status": "experiment:parakeetDefault",
+      "added": "2026-12-14",
+      "platforms": ["mac"],
+      "docs": ["README.md#transcription", "docs/keyframes-and-text.md"]
     },
     {
       "id": "apple-speech",

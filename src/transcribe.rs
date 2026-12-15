@@ -12,9 +12,8 @@ use crate::model::TranscriptData;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Engine {
     #[cfg(target_os = "macos")]
-    #[default]
     Parakeet,
-    #[cfg_attr(not(target_os = "macos"), default)]
+    #[default]
     Apple,
     Hex,
     Command,
@@ -42,12 +41,20 @@ impl Engine {
         }
     }
 
-    /// Explicit choices take priority over the platform default.
+    /// Settings and recording must agree, including when a build opted into Parakeet.
+    pub fn for_setting(name: Option<&str>) -> Self {
+        if let Some(engine) = name.and_then(Self::parse) {
+            return engine;
+        }
+        #[cfg(target_os = "macos")]
+        if crate::handoff::experiment("parakeetDefault") {
+            return Self::Parakeet;
+        }
+        Self::default()
+    }
+
     pub fn configured() -> Self {
-        crate::handoff::transcriber()
-            .as_deref()
-            .and_then(Self::parse)
-            .unwrap_or_default()
+        Self::for_setting(crate::handoff::transcriber().as_deref())
     }
 
     /// What recordings use now: a command-line `--transcriber`, else the configured engine.
@@ -322,8 +329,7 @@ mod tests {
         assert_eq!(Engine::parse("Command"), Some(Engine::Command));
         assert_eq!(Engine::parse("whisper"), None);
         #[cfg(target_os = "macos")]
-        assert_eq!(Engine::parse("parakeet"), Some(Engine::default()));
-        #[cfg(not(target_os = "macos"))]
+        assert_eq!(Engine::for_setting(Some("parakeet")), Engine::Parakeet);
         assert_eq!(Engine::default(), Engine::Apple);
     }
 

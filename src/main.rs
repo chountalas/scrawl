@@ -1573,6 +1573,11 @@ pub fn generate_demo_bundle(out: Option<PathBuf>) -> Result<(PathBuf, ScrawlBund
 }
 
 fn main() -> Result<()> {
+    // Opt a personal build in without editing settings shared with upstream.
+    #[cfg(target_os = "macos")]
+    if option_env!("SCRAWL_PARAKEET_DEFAULT") == Some("1") {
+        handoff::enable_experiment("parakeetDefault");
+    }
     if std::env::var_os("SCRAWL_BENCH_START").is_some() {
         ui::run_start_benchmark();
         return Ok(());

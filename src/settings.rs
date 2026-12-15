@@ -1300,11 +1300,7 @@ impl Panel {
         let config = crate::handoff::load_config_from(&host.config_path());
         let shortcuts = host.shortcuts();
         let hex = crate::hex::cached_status();
-        let engine = config
-            .transcriber
-            .as_deref()
-            .and_then(crate::transcribe::Engine::parse)
-            .unwrap_or_default();
+        let engine = crate::transcribe::Engine::for_setting(config.transcriber.as_deref());
         let menu = crate::transcribe::menu_state(engine, hex.as_ref(), config.hex_model.as_deref());
         let command = crate::command_transcriber::Program::load_from(&host.config_path())
             .ok()
@@ -2326,8 +2322,8 @@ mod tests {
         set(&mut panel, &mut host, "videoExport", true.into());
         #[cfg(target_os = "macos")]
         {
-            assert_eq!(panel.view(&host).transcriber.engine, "parakeet");
-            for engine in ["apple", "parakeet"] {
+            assert_eq!(panel.view(&host).transcriber.engine, "apple");
+            for engine in ["parakeet", "apple"] {
                 set(&mut panel, &mut host, "transcriber", engine.into());
                 assert_eq!(Panel::default().view(&host).transcriber.engine, engine);
             }

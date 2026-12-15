@@ -10,9 +10,9 @@ BUNDLE_ID="com.github.chountalas.scrawl"
 IDENTITY="${SCRAWL_SIGN_ID:--}"
 
 cd "${REPO_DIR}"
-if [[ -e "${APP_DIR}" ]]; then
+if [[ -e "${APP_DIR}" || -L "${APP_DIR}" ]]; then
   installed="$(plutil -extract CFBundleIdentifier raw "${CONTENTS_DIR}/Info.plist" 2>/dev/null || true)"
-  if [[ "${installed}" != "${BUNDLE_ID}" ]]; then
+  if [[ -L "${APP_DIR}" || "${installed}" != "${BUNDLE_ID}" ]]; then
     echo "Refusing to replace a different app at ${APP_DIR}" >&2
     exit 1
   fi

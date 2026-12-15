@@ -6,13 +6,13 @@ Press a shortcut (`⌥⇧S`) and Scrawl starts recording the screen. Talk, click
 
 ## Install
 
-This Mac fork uses **Parakeet TDT v2** for English dictation. It keeps Scrawl's shortcuts,
-settings and capture history. To build it on Apple silicon with Rust and Xcode 26 or later,
-including the Metal toolchain, run:
+This Mac fork adds **Parakeet TDT v2** for English dictation. It keeps Scrawl's shortcuts,
+settings and capture history. On Apple silicon with Rust, Xcode 26 or later and the Metal
+toolchain, these commands build a copy that uses Parakeet by default.
 
 ```sh
 cargo fetch --locked --target aarch64-apple-darwin
-./scripts/install-app.sh
+SCRAWL_PARAKEET_DEFAULT=1 ./scripts/install-app.sh
 ```
 
 The installer creates `~/Applications/Scrawl Parakeet.app`. Quit any other copy of Scrawl first
@@ -20,6 +20,8 @@ so only one app handles the shortcuts. The fork has its own macOS permissions. I
 upstream app and CLI in place and has no automatic updates. For a CLI command below, use
 `"$HOME/Applications/Scrawl Parakeet.app/Contents/MacOS/scrawl"` to target the fork.
 See [Transcription](#transcription) for the local model files.
+To copy the signed fork to a second Mac, run `./scripts/install-app-remote.sh HOST` after
+installing locally. The other Mac needs its own model files.
 
 ### Upstream downloads
 
@@ -730,8 +732,12 @@ hourly, at low priority, and logs what it did:
 
 ## Transcription
 
-The Mac fork defaults to **Parakeet** in Settings › Recording › Transcription. It uses
-FluidAudio to run the English Parakeet TDT v2 model locally. It checks these folders in order:
+Choose **Parakeet** in Settings › Recording › Transcription. A regular build keeps Apple
+Speech as the default. The install command above opts this copy into the `parakeetDefault`
+experiment without editing shared settings. You can also set `"experiments": {"parakeetDefault": true}`
+in the config. A saved engine or one-run override takes priority.
+
+FluidAudio runs the English Parakeet TDT v2 model locally. It checks these folders in order:
 
 - `~/Library/Application Support/scrawl/Models/parakeet-tdt-0.6b-v2/`
 - `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v2/`
@@ -770,7 +776,7 @@ Or in
 { "transcriber": "hex", "hexModel": "whisper_large_v3_turbo", "hexLanguage": "nl" }
 ```
 
-`"transcriber"` is `"parakeet"` (Mac default), `"apple"`, `"hex"` or `"command"` (below). `hexModel` defaults to the
+`"transcriber"` is `"parakeet"` (Mac), `"apple"`, `"hex"` or `"command"` (below). `hexModel` defaults to the
 first ready one of `parakeet_unified_en`, `parakeet_v3`, `parakeet_v2`, `whisper_large_v3_turbo`.
 Scrawl never downloads or prepares a Hex model: install it in Hex first.
 

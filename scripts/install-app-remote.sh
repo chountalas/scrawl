@@ -1,77 +1,37 @@
 #!/usr/bin/env bash
-# Installs the current `main` as ~/Applications/Scrawl.app on another Mac over SSH (default: pro).
-#
-# Two macOS rules shape this. Signing needs the login keychain, which only processes in the GUI
-# session can use, so the build and signing run as a one-off launchd job there. App Management
-# stops that job from writing inside an installed app, so it builds and signs a staging copy, and
-# SSH (which may write there) copies the signed files into place and restarts the app.
+# Copy this Mac's signed fork to a named Mac. No checkout, signing identity or CLI changes there.
 set -euo pipefail
 
-HOST="${1:-pro}"
-STAGE="/tmp/ScrawlStage.app"
-LABEL="dev.kitlangton.scrawl-install-$(date +%s)"
+HOST="${1:?Usage: install-app-remote.sh HOST}"
+APP="Scrawl Parakeet.app"
+LOCAL="${HOME}/Applications/${APP}"
+test "$(plutil -extract CFBundleIdentifier raw "${LOCAL}/Contents/Info.plist")" = com.github.chountalas.scrawl
+codesign --verify --deep --strict "${LOCAL}"
 
-ssh "${HOST}" bash -s -- "${STAGE}" "${LABEL}" <<'REMOTE'
-set -euo pipefail
-# pgrep/pkill fail under some locales (C.UTF-8), which left the old app running.
-export LC_ALL=C
-STAGE="$1"; LABEL="$2"
-JOB="/tmp/${LABEL}.sh"; PLIST="/tmp/${LABEL}.plist"; LOG="/tmp/${LABEL}.log"
-cd ~/code/open-source/scrawl
-git pull -q --ff-only
-git log --oneline -1
-
-cat > "${JOB}" <<EOF
-#!/bin/zsh
-export PATH="\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-exec > "${LOG}" 2>&1
-cd ~/code/open-source/scrawl
-rm -rf "${STAGE}"
-SCRAWL_APP_DIR="${STAGE}" SCRAWL_NO_LAUNCH=1 ./scripts/install-app.sh && codesign --verify --deep --strict "${STAGE}"
-echo "STAGE-EXIT=\$?"
-EOF
-chmod +x "${JOB}"
-cat > "${PLIST}" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>Label</key><string>${LABEL}</string>
-<key>ProgramArguments</key><array><string>${JOB}</string></array>
-<key>RunAtLoad</key><true/>
-</dict></plist>
-EOF
-launchctl bootstrap "gui/$(id -u)" "${PLIST}"
-for _ in $(seq 1 180); do
-  grep -q "STAGE-EXIT=" "${LOG}" 2>/dev/null && break
-  sleep 5
-done
-launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
-if ! grep -q "STAGE-EXIT=0" "${LOG}" 2>/dev/null; then
-  tail -n 30 "${LOG}" 2>/dev/null
-  echo "staging build or signing failed; the installed app is untouched" >&2
-  exit 1
+REMOTE_INSTALL="$(cat <<'REMOTE'
+set -eu
+app="$HOME/Applications/Scrawl Parakeet.app"
+mkdir -p "$HOME/Applications"
+stage="$(mktemp -d "$HOME/Applications/.scrawl-install.XXXXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+/usr/bin/tar -xf - -C "$stage"
+bundle="$stage/Scrawl Parakeet.app"
+codesign --verify --deep --strict "$bundle"
+test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = com.github.chountalas.scrawl
+if [ -e "$app" ] || [ -L "$app" ]; then
+  installed="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null || true)"
+  if [ -L "$app" ] || [ "$installed" != com.github.chountalas.scrawl ]; then
+    echo "Refusing to replace a different app at $app" >&2
+    exit 1
+  fi
+  if /usr/sbin/lsof -t "$app/Contents/MacOS/scrawl" >/dev/null 2>&1; then
+    echo "Quit Scrawl Parakeet on this Mac and run this again." >&2
+    exit 1
+  fi
 fi
-
-APP="${HOME}/Applications/Scrawl.app"
-mkdir -p "${APP}"
-/usr/bin/ditto "${STAGE}" "${APP}"
-codesign --verify --deep --strict "${APP}"
-codesign -dvv "${APP}" 2>&1 | grep -E "^Authority=Developer ID Application" || echo "warning: not Developer ID signed" >&2
-ln -sf "${APP}/Contents/MacOS/scrawl" "${HOME}/bin/scrawl"
-pkill -f "Scrawl.app/Contents/MacOS/scrawl" 2>/dev/null || true
-for _ in $(seq 1 40); do
-  status=0
-  pgrep -f "Scrawl.app/Contents/MacOS/scrawl" >/dev/null || status=$?
-  [[ "${status}" == 0 ]] || break
-  sleep 0.05
-done
-if [[ "${status}" != 1 ]]; then
-  pgrep -fl "Scrawl.app/Contents/MacOS/scrawl" >&2 || true
-  echo "the old Scrawl is still running (pgrep exit ${status}); quit it and run this again" >&2
-  exit 1
-fi
-open -a "${APP}"
-sleep 2
-pgrep -fl "Scrawl.app/Contents/MacOS/scrawl"
-rm -rf "${STAGE}" "${JOB}" "${PLIST}"
+/usr/bin/ditto "$bundle" "$app"
+codesign --verify --deep --strict "$app"
+open "$app"
 REMOTE
+)"
+/usr/bin/tar -cf - -C "${HOME}/Applications" "${APP}" | ssh -- "${HOST}" "${REMOTE_INSTALL}"

@@ -448,7 +448,7 @@ pub struct Config {
     /// Feature flag: shows **Export Last Capture as Video…** in the menu (default off).
     #[serde(default)]
     pub video_export: Option<bool>,
-    /// `"parakeet"` (Mac default), `"apple"`, `"hex"` or `"command"`: which engine transcribes recordings
+    /// `"parakeet"` (Mac), `"apple"`, `"hex"` or `"command"`: which engine transcribes recordings
     /// (`transcribe`). The command's own keys are read by `transcribe_command`, not here, so a
     /// malformed one can't reset this struct.
     #[serde(default)]
